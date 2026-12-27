@@ -1,3 +1,4 @@
+
 import type { ResearchEvent, SSEEvent } from '../types';
 import { getBase, authHeaders } from './api';
 import { timeZoneHeaders } from './timezone';
@@ -17,7 +18,10 @@ export async function* streamChat(
   const base = getBase();
   const response = await fetch(`${base}/v1/chat/completions`, {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json', ...timeZoneHeaders() }),
+    headers: authHeaders({
+      'Content-Type': 'application/json',
+      ...timeZoneHeaders(),
+    }),
     body: JSON.stringify(request),
     signal,
   });
@@ -63,14 +67,20 @@ export async function* streamResearch(
   query: string,
   model?: string,
   signal?: AbortSignal,
+  mode: string = 'core',
 ): AsyncGenerator<ResearchEvent> {
   // /api/research is mounted at the server root — strip any trailing /v1
   // from the base so configurations like "http://host:8000/v1" still resolve.
   const base = getBase().replace(/\/v1\/?$/, '');
+
   const response = await fetch(`${base}/api/research`, {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ query, ...(model ? { model } : {}) }),
+    body: JSON.stringify({
+      query,
+      ...(model ? { model } : {}),
+      mode,
+    }),
     signal,
   });
 
@@ -95,12 +105,13 @@ export async function* streamResearch(
         if (!line.startsWith('data: ')) continue;
         const data = line.slice(6);
         if (data === '[DONE]') return;
+
         try {
           const parsed = JSON.parse(data) as ResearchEvent;
           yield parsed;
           if (parsed.type === 'done') return;
         } catch {
-          // skip malformed chunks
+          // Skip malformed chunks.
         }
       }
     }
