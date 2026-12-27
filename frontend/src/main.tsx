@@ -11,6 +11,7 @@ import { onPhone } from './lib/phone';
 import { initAnalytics } from './lib/analytics';
 import { installConsoleCapture } from './lib/errorReport';
 import './index.css';
+import './styles/mode-themes.css';
 
 installConsoleCapture();
 
