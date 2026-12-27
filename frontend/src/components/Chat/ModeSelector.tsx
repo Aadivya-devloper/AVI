@@ -10,11 +10,11 @@ export function ModeSelector() {
     return saved && saved in ASSISTANT_MODES ? saved : DEFAULT_MODE;
   });
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, mode);
-    document.documentElement.dataset.assistantMode = mode;
-  }, [mode]);
-
+ useEffect(() => {
+  localStorage.setItem(STORAGE_KEY, mode);
+  document.documentElement.dataset.assistantMode = mode;
+  window.dispatchEvent(new Event('avi-mode-change'));
+}, [mode]);
   return (
     <div className="mode-environment mode-transition flex flex-col gap-2 px-4 py-3" data-assistant-mode={mode}>
       <div className="flex items-center justify-between gap-3">
