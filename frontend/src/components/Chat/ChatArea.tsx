@@ -8,6 +8,7 @@ import { shouldAutoplayFinishedReply, useTtsStore } from '../../lib/tts';
 import { stripThinkTags } from '../../lib/message-text';
 import { Sparkles, PanelRightOpen, PanelRightClose, Database, MessageSquare, X } from 'lucide-react';
 import { listConnectors } from '../../lib/connectors-api';
+import { ModeSelector } from './ModeSelector';
 
 function getGreeting(): string {
   const hour = new Date().getHours();
@@ -145,6 +146,8 @@ export function ChatArea() {
           <PanelIcon size={16} />
         </button>
       </div>
+      {/* Assistant mode selector */}
+      <ModeSelector />
 
       {/* Data sources banner */}
       {hasConnectedSources === false && !bannerDismissed && (
