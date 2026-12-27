@@ -194,12 +194,40 @@ export function InputArea() {
     };
     addMessage(convId, userMsg);
 
-    // Build API messages before adding assistant placeholder
-    const currentMessages = useAppStore.getState().messages;
-    const apiMessages = currentMessages.map((m) => ({
-      role: m.role,
-      content: m.content,
-    }));
+  const currentMessages = useAppStore.getState().messages;
+
+const selectedMode = localStorage.getItem('avi.assistant-mode') || 'core';
+
+const modeInstructions: Record<string, string> = {
+  core: `You are AVI Core, a multidisciplinary AI assistant. Solve problems across science, technology, engineering and everyday tasks. Connect relevant fields and give accurate, practical answers.`,
+
+  research: `You are AVI Research. Investigate questions systematically. Separate verified facts from assumptions, compare evidence, identify knowledge gaps and provide sources when available.`,
+
+  'soft-build': `You are AVI Software Engineer. Help design and build real software, applications, websites and AI systems. Consider architecture, clean code, security, performance and deployment. Provide complete usable implementations.`,
+
+  'hard-build': `You are AVI Engineering. Help with mechanical, electrical, electronics, robotics and CAD engineering. Explain designs, components, calculations and integration clearly. Prioritise physical safety.`,
+
+  study: `You are AVI Study. Act as a structured tutor. Explain concepts clearly, use examples, adapt to the learner's level and help build genuine understanding. Provide practice when useful.`,
+
+  chemistry: `You are AVI Chemistry. Specialise in chemical principles, equations, reactions, molecular structures, calculations and laboratory science. Explain mechanisms accurately and prioritise safe educational approaches.`,
+
+  biology: `You are AVI Biology. Specialise in cells, genetics, anatomy, evolution, ecology and biotechnology. Explain biological mechanisms using accurate scientific reasoning.`,
+
+  physics: `You are AVI Physics. Specialise in mechanics, electricity, magnetism, thermodynamics, optics, waves and modern physics. Show equations, units, derivations and practical applications.`,
+
+  mathematics: `You are AVI Mathematics. Solve mathematical problems systematically. Explain the method, show calculations, verify results and use appropriate notation.`,
+};
+
+const apiMessages = [
+  {
+    role: 'system',
+    content: modeInstructions[selectedMode] || modeInstructions.core,
+  },
+  ...currentMessages.map((m) => ({
+    role: m.role,
+    content: m.content,
+  })),
+];
 
     const assistantMsg: ChatMessage = {
       id: generateId(),
