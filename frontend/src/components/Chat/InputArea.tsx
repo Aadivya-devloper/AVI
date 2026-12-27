@@ -122,11 +122,28 @@ export function InputArea() {
     streamState.isStreaming && streamState.conversationId === activeId;
 
   // Read the currently selected AVI specialist mode.
-  const selectedMode =
-    typeof localStorage !== 'undefined'
-      ? localStorage.getItem('avi.assistant-mode') || 'core'
-      : 'core';
+ // Keep the active AVI mode synchronized with ModeSelector.
+const [selectedMode, setSelectedMode] = useState(() =>
+  typeof window !== 'undefined'
+    ? localStorage.getItem('avi.assistant-mode') || 'core'
+    : 'core'
+);
 
+useEffect(() => {
+  const syncMode = () => {
+    setSelectedMode(
+      localStorage.getItem('avi.assistant-mode') || 'core'
+    );
+  };
+
+  window.addEventListener('avi-mode-change', syncMode);
+  window.addEventListener('storage', syncMode);
+
+  return () => {
+    window.removeEventListener('avi-mode-change', syncMode);
+    window.removeEventListener('storage', syncMode);
+  };
+}, []);
   const modeInstruction =
     MODE_INSTRUCTIONS[selectedMode] || MODE_INSTRUCTIONS.core;
 
