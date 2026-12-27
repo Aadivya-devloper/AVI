@@ -1,3 +1,4 @@
+
 """Agentic research loop over the hybrid-search tool.
 
 A small, self-contained planner-executor loop:
@@ -32,6 +33,18 @@ logger = logging.getLogger(__name__)
 
 
 DEFAULT_PLANNER_MODEL = "gemma4:31b"
+
+RESEARCH_MODE_INSTRUCTIONS = {
+    "core": "Act as a multidisciplinary research analyst. Connect relevant fields where useful.",
+    "research": "Act as a rigorous research analyst. Compare evidence, distinguish facts from assumptions, and identify uncertainty.",
+    "soft-build": "Frame findings for software engineering: architecture, implementation options, security, performance, and deployment.",
+    "hard-build": "Frame findings for hardware and engineering: physical principles, components, constraints, integration, and safety.",
+    "study": "Teach the findings clearly, define key terms, explain reasoning, and highlight useful learning points.",
+    "chemistry": "Emphasize chemistry concepts, molecular structure, reactions, equations, and safe educational context.",
+    "biology": "Emphasize biological mechanisms, cells, genetics, ecology, and biotechnology where relevant.",
+    "physics": "Emphasize physical principles, models, equations, units, and practical applications where relevant.",
+    "mathematics": "Emphasize mathematical reasoning, derivations, calculations, assumptions, and verification.",
+}
 
 
 CLARIFY_TOOL_SPEC: Dict[str, Any] = {
@@ -147,7 +160,7 @@ Strategy:
   6. If the first structured search returns nothing useful, broaden with a semantic query and drop filters one at a time.
   7. You have a clarify tool. Only use it AFTER at least one search attempt. Use it when: you found multiple ambiguous matches (e.g. 3 different people named John), search returned zero results and the query might need reframing, or the scope is too broad to synthesize meaningfully. Never use clarify before searching — always try first.
   8. After receiving a clarify response, use the information to construct a precise search with the correct person, time_range, sources, and query parameters. Only use an empty query when structured filters carry the request; never send a search with no concrete parameters. Extract every concrete signal from the user's reply (names, dates, topics, sources) and put it on the call.
-  9. Tool calls — search AND clarify — share a budget of 5 total. Spend wisely.
+  9. Tool calls — search AND clarify — share a budget of 5 total.
 
 Synthesis rules:
   - Cite sources as individual numbers in square brackets. Always separate — write [4] [7] [20], never [4, 7, 20]. Never format citations as markdown links. Just the number in brackets: [1]. The `ref` field on each hit is the citation number.
@@ -181,16 +194,7 @@ def shape_results_for_model(
     total_cap: int = 20,
     ref_offset: int = 0,
 ) -> Dict[str, Any]:
-    """Compact a hit list into a JSON payload the planner can chew through.
-
-    The first ``detailed_top`` rows keep their content snippet and trimmed
-    thread context; the remainder are summarised to title + sender + date so
-    the planner still sees the breadth of what's available without blowing the
-    context window. Each hit gets a numeric ``ref`` (1-indexed, plus
-    ``ref_offset``) so the synthesis can cite it as ``[N]``. The offset lets
-    multi-search runs hand the planner globally unique refs across calls so
-    a later renumbering pass can dedupe by first appearance.
-    """
+    """Compact a hit list into a JSON payload the planner can chew through."""
     out_hits: List[Dict[str, Any]] = []
     visible = hits[:total_cap]
     for i, h in enumerate(visible):
@@ -231,14 +235,7 @@ def _hit_date(timestamp: str) -> str:
 
 
 def _bare_doc_id(source: str, document_id: str) -> str:
-    """Strip the connector prefix from a stored ``doc_id``.
-
-    Gmail ingest writes ``doc_id="gmail:<hex_message_id>"`` so that ids stay
-    unique across connectors. The Gmail web UI only resolves the bare hex
-    message id; passing the full prefixed form 404s and bounces the user
-    back to the inbox. Other connectors can be added here as we link out
-    to them.
-    """
+    """Strip the connector prefix from a stored ``doc_id``."""
     if not document_id:
         return ""
     prefix = f"{source}:"
@@ -248,33 +245,7 @@ def _bare_doc_id(source: str, document_id: str) -> str:
 
 
 def _hit_url(source: str, document_id: str) -> str:
-    """Reconstruct a clickable URL from a hit's ``doc_id`` alone.
-
-    Used as a *fallback* when the connector didn't persist a URL on the
-    chunk (``SearchHit.url`` is empty). Reconstruction only works for
-    sources whose doc_id encodes everything the permalink needs — Gmail
-    and Slack today. Sources whose doc_id is just an opaque ID (e.g.
-    Granola, where the web URL uses a different UUID than the API note_id)
-    must populate ``Document.url`` at ingest time; we can't make a working
-    link from the doc_id alone.
-
-    Gmail ids land here in two flavors:
-
-    - **Hex message id** (``19dfa2ccbeff78b0``) — what the OAuth Gmail
-      connector stores. Resolves directly via ``#all/<id>`` permalink.
-    - **RFC822 Message-ID** (``<CABCD@mail.gmail.com>``) — what the IMAP
-      connector stores, since IMAP doesn't expose Gmail's internal hex
-      id. The permalink form would 404; instead route through Gmail's
-      search URL with the ``rfc822msgid:`` operator, which lands the user
-      on the specific message.
-
-    Slack doc_ids encode workspace + channel + timestamp as
-    ``slack:{team_domain}:{channel_id}:{ts}`` so the permalink
-    ``https://{team_domain}.slack.com/archives/{channel_id}/p{ts}`` can
-    be reconstructed without a side lookup. Legacy two-segment ids
-    (``slack:{channel_id}:{ts}`` from earlier ingests) fall back to the
-    workspace-less ``slack.com/archives/...`` form.
-    """
+    """Reconstruct a clickable URL from a hit's ``doc_id`` alone."""
     if source == "gmail" and document_id:
         msg_id = _bare_doc_id(source, document_id)
         if not msg_id:
@@ -311,32 +282,7 @@ def renumber_citations(
     text: str,
     ref_to_source: Dict[int, Dict[str, Any]],
 ) -> Tuple[str, List[Dict[str, Any]]]:
-    """Renumber ``[N]`` citations in ``text`` by first-appearance order.
-
-    The planner sees globally-offset refs across multiple search calls
-    (search 1 returns 1..20, search 2 returns 21..40, …). When the
-    synthesis arrives, the first ref the model actually cited becomes
-    ``[1]``, the second unique one becomes ``[2]``, and so on. Repeats
-    map to the same new ref. Refs the synthesis never cites are dropped
-    from the returned ``sources`` list — only the ones the user can
-    actually click on get carried through.
-
-    Parameters
-    ----------
-    text:
-        Synthesis text containing inline ``[N]`` references.
-    ref_to_source:
-        Mapping from the original (offset) ref to the source dict that
-        ``build_sources_for_client`` produced for that hit.
-
-    Returns
-    -------
-    (new_text, ordered_sources)
-        ``new_text`` has every cited ``[N]`` rewritten to its new
-        sequence number. ``ordered_sources`` is the deduped list of
-        source dicts in the order they appear in the synthesis, each
-        with its ``ref`` field set to the new sequence number.
-    """
+    """Renumber citations by first-appearance order."""
     old_to_new: Dict[int, int] = {}
     ordered: List[Dict[str, Any]] = []
     for m in _CITE_RE.finditer(text):
@@ -348,8 +294,6 @@ def renumber_citations(
             continue
         src = ref_to_source.get(old)
         if src is None:
-            # Synthesis cited a ref that doesn't exist in the corpus —
-            # leave the literal text alone, drop the source entry.
             continue
         new_ref = len(ordered) + 1
         old_to_new[old] = new_ref
@@ -375,22 +319,10 @@ def build_sources_for_client(
     total_cap: int = 20,
     ref_offset: int = 0,
 ) -> List[Dict[str, Any]]:
-    """Produce the citation-friendly sources list streamed to the frontend.
-
-    One entry per hit, in the same order the planner sees them — so a
-    ``[N]`` citation in the synthesis maps to ``sources[N - 1]`` on the
-    client. We don't deduplicate by ``document_id``: separate chunks of the
-    same email each get their own citation slot since the planner may quote
-    different parts.
-    """
+    """Produce the citation-friendly sources list streamed to the frontend."""
     out: List[Dict[str, Any]] = []
     for i, h in enumerate(hits[:total_cap]):
         sender = h.participants[0] if h.participants else ""
-        # Prefer the URL the connector stored at ingest time (Granola's
-        # ``web_url``, Notion's page URL, etc.) — it's the only reliable
-        # link for sources whose web URL doesn't derive from the doc_id.
-        # Fall back to the doc_id-based reconstruction for sources where
-        # that still works (Slack, Gmail).
         url = h.url or _hit_url(h.source, h.document_id)
         out.append(
             {
@@ -413,12 +345,7 @@ def build_sources_for_client(
 
 @dataclass
 class ToolInvocation:
-    """One tool call together with what the planner asked for and got.
-
-    ``tool_name`` is ``"search"`` or ``"clarify"``. For search calls,
-    ``num_results``, ``top_titles`` and ``raw_hits`` are populated; for
-    clarify calls, ``response`` holds the user's answer.
-    """
+    """One tool call together with what the planner asked for and got."""
 
     arguments: Dict[str, Any]
     num_results: int = 0
@@ -429,11 +356,7 @@ class ToolInvocation:
 
 
 def _default_clarify_handler(question: str) -> str:
-    """Prompt the user on stdout and read a one-line answer from stdin.
-
-    Empty answers are echoed back as a sentinel so the planner doesn't think
-    the user was silent because of an upstream error.
-    """
+    """Prompt the user on stdout and read a one-line answer from stdin."""
     print(file=sys.stderr)
     print(f"\033[1m🤔 Clarification needed:\033[0m {question}", file=sys.stderr)
     try:
@@ -452,32 +375,7 @@ class ResearchResult:
 
 
 class ResearchAgent:
-    """Planner + executor loop over a single hybrid-search tool.
-
-    Parameters
-    ----------
-    engine:
-        An ``InferenceEngine`` that supports OpenAI-style ``tools`` in
-        ``generate`` (Ollama with a tool-capable model).
-    search:
-        The HybridSearch instance the planner can call.
-    model:
-        Planner model tag (default ``gemma4:31b``).
-    max_iterations:
-        Hard ceiling on tool calls before the loop is forced into synthesis.
-    temperature, max_tokens, num_ctx:
-        Generation parameters passed through to ``engine.generate``.
-    on_event:
-        Optional callback fired at loop milestones so callers (e.g. the SSE
-        research router) can stream progress without rewriting the loop.
-        Receives a dict in one of these shapes:
-          - ``{"type": "search_call", "arguments": {...}}`` — about to call search
-          - ``{"type": "search_result", "num_hits": N, "top_titles": [...], "sources": [{"ref": 1, "title": ..., "sender": ..., "date": ..., "source_id": ..., "url": ...}, ...]}`` — search returned
-          - ``{"type": "clarify_call", "question": "..."}`` — about to ask for clarification
-          - ``{"type": "clarify_response", "response": "..."}`` — clarification received
-          - ``{"type": "final_answer", "text": "..."}`` — synthesis ready
-        The callback runs on the same thread as ``run`` and must be non-blocking.
-    """
+    """Planner + executor loop over a single hybrid-search tool."""
 
     def __init__(
         self,
@@ -492,6 +390,7 @@ class ResearchAgent:
         clarify_handler: Optional[Callable[[str], str]] = None,
         on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
         available_sources: Optional[List[str]] = None,
+        mode: str = "core",
     ) -> None:
         self._engine = engine
         self._search = search
@@ -502,10 +401,14 @@ class ResearchAgent:
         self._num_ctx = int(num_ctx)
         self._clarify_handler = clarify_handler or _default_clarify_handler
         self._on_event = on_event
-        # Explicit list wins; otherwise we'll discover sources from the
-        # KnowledgeStore on each run() call so the prompt stays accurate
-        # even as the user connects new connectors mid-session.
         self._available_sources_override = available_sources
+
+        # Store a valid specialist mode. Unknown values safely fall back to core.
+        self._mode = (
+            mode.strip().lower()
+            if isinstance(mode, str) and mode.strip().lower() in RESEARCH_MODE_INSTRUCTIONS
+            else "core"
+        )
 
     def _emit(self, event: Dict[str, Any]) -> None:
         """Fire ``self._on_event`` if set; swallow callback errors."""
@@ -602,12 +505,7 @@ class ResearchAgent:
     # ------------------------------------------------------------------
 
     def _resolve_available_sources(self) -> List[str]:
-        """Return the source IDs the user actually has data for.
-
-        Override > live query of the KnowledgeStore. Failure to read the
-        store (e.g. no _store attribute on the search backend) returns
-        ``[]`` so the prompt still formats — better empty than crashing.
-        """
+        """Return the source IDs the user actually has data for."""
         if self._available_sources_override is not None:
             return list(self._available_sources_override)
         store = getattr(self._search, "_store", None)
@@ -629,22 +527,26 @@ class ResearchAgent:
                 "(no connected sources — tell the user to connect a "
                 "connector before searching)"
             )
+
         sys_msg = Message(
             role=Role.SYSTEM,
-            content=SYSTEM_PROMPT.format(
-                today=datetime.now().isoformat(timespec="minutes"),
-                available_sources=sources_blurb,
+            content=(
+                SYSTEM_PROMPT.format(
+                    today=datetime.now().isoformat(timespec="minutes"),
+                    available_sources=sources_blurb,
+                )
+                + "\n\nSelected assistant mode: "
+                + self._mode
+                + ".\n"
+                + RESEARCH_MODE_INSTRUCTIONS[self._mode]
             ),
         )
+
         messages: List[Message] = [sys_msg, Message(role=Role.USER, content=query)]
 
         invocations: List[ToolInvocation] = []
         total_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
-        # Global ref counter: each search increments by the number of hits
-        # it returned so the planner sees unique refs across calls. The
-        # accumulator lets us renumber whatever the synthesis cites at the
-        # end into a single deduped client-facing sources list.
         next_ref: int = 1
         ref_to_source: Dict[int, Dict[str, Any]] = {}
 
@@ -689,7 +591,6 @@ class ResearchAgent:
                         tool_calls=invocations,
                         usage=total_usage,
                     )
-                # Empty content with no tool call — push a synthesis prod
                 if invocations:
                     messages.append(Message(role=Role.ASSISTANT, content=content))
                     messages.append(
@@ -738,9 +639,6 @@ class ResearchAgent:
                     args = {}
 
                 if name == "search":
-                    # Guard against the planner pre-empting clarify before any
-                    # search has run — silently accept; the rule lives in the
-                    # system prompt as guidance, not enforcement.
                     self._emit({"type": "search_call", "arguments": args})
                     inv = self._execute_search(args)
                     invocations.append(inv)
@@ -764,10 +662,6 @@ class ResearchAgent:
                         ensure_ascii=False,
                     )
                 elif name == "clarify":
-                    # Enforce the "search first" rule at runtime so we don't
-                    # surprise the user with a clarification before showing any
-                    # work. If the planner jumps to clarify with no searches
-                    # behind it, return an error and let the loop try again.
                     if not any(i.tool_name == "search" for i in invocations):
                         tool_output = json.dumps(
                             {
@@ -829,10 +723,6 @@ class ResearchAgent:
                     )
                 )
 
-        # Loop fell through without the model producing a text response.
-        # Force one final tool-less synthesis call so the caller always gets
-        # an answer — bailing out with a sentinel string is never useful to
-        # the user, who already paid for the searches.
         messages.append(
             Message(
                 role=Role.USER,
@@ -880,6 +770,7 @@ __all__ = [
     "CLARIFY_TOOL_SPEC",
     "SYSTEM_PROMPT",
     "DEFAULT_PLANNER_MODEL",
+    "RESEARCH_MODE_INSTRUCTIONS",
     "shape_results_for_model",
     "build_sources_for_client",
 ]
