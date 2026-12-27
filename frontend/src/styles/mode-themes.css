@@ -1,0 +1,193 @@
+
+/* AVI — Dynamic Mode Visual System */
+
+:root {
+  --mode-accent: #38BDF8;
+  --mode-glow: rgba(56, 189, 248, .25);
+  --mode-speed: 4s;
+}
+
+.mode-environment {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 100%;
+  background:
+    radial-gradient(ellipse at 50% 0%, var(--mode-glow), transparent 55%),
+    var(--color-bg);
+  transition: background 500ms ease;
+}
+
+.mode-environment::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: .16;
+  background-image:
+    linear-gradient(var(--mode-accent) 1px, transparent 1px),
+    linear-gradient(90deg, var(--mode-accent) 1px, transparent 1px);
+  background-size: 42px 42px;
+  mask-image: linear-gradient(to bottom, black, transparent 85%);
+}
+
+.mode-panel {
+  border: 1px solid color-mix(in srgb, var(--mode-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 0 28px -16px var(--mode-glow);
+  transition: border-color .3s ease, box-shadow .3s ease;
+}
+
+.mode-panel:hover {
+  border-color: var(--mode-accent);
+  box-shadow: 0 0 28px -8px var(--mode-glow);
+}
+
+.mode-core {
+  position: relative;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--mode-accent), transparent 68%);
+  box-shadow: 0 0 55px var(--mode-glow);
+  animation: mode-core-pulse 3s ease-in-out infinite;
+}
+
+.mode-core::after {
+  content: "";
+  position: absolute;
+  inset: -18%;
+  border: 1px solid var(--mode-accent);
+  border-radius: 50%;
+  opacity: .55;
+  animation: mode-orbit 12s linear infinite;
+}
+
+.mode-indicator {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mode-accent);
+  box-shadow: 0 0 12px var(--mode-accent);
+  animation: mode-blink 1.8s ease-in-out infinite;
+}
+
+.mode-grid {
+  background-image:
+    linear-gradient(var(--mode-accent) 1px, transparent 1px),
+    linear-gradient(90deg, var(--mode-accent) 1px, transparent 1px);
+  background-size: 30px 30px;
+  animation: mode-grid-move 18s linear infinite;
+}
+
+.mode-wave {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--mode-accent),
+    transparent
+  );
+  background-size: 200% 100%;
+  animation: mode-wave-flow 3s linear infinite;
+}
+
+.mode-transition {
+  animation: mode-enter .45s ease both;
+}
+
+.mode-button {
+  border: 1px solid color-mix(in srgb, var(--mode-accent) 35%, transparent);
+  transition: all .25s ease;
+}
+
+.mode-button:hover,
+.mode-button[aria-pressed="true"] {
+  color: var(--mode-accent);
+  border-color: var(--mode-accent);
+  background: var(--mode-glow);
+  box-shadow: 0 0 20px -8px var(--mode-glow);
+}
+
+@keyframes mode-core-pulse {
+  0%, 100% { transform: scale(.94); filter: brightness(.9); }
+  50% { transform: scale(1.06); filter: brightness(1.3); }
+}
+
+@keyframes mode-orbit {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes mode-blink {
+  0%, 100% { opacity: .45; }
+  50% { opacity: 1; }
+}
+
+@keyframes mode-grid-move {
+  to { background-position: 30px 30px; }
+}
+
+@keyframes mode-wave-flow {
+  to { background-position: 200% 0; }
+}
+
+@keyframes mode-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Mode-specific identities */
+
+[data-assistant-mode="core"] {
+  --mode-accent: #38BDF8;
+  --mode-glow: rgba(56,189,248,.25);
+}
+
+[data-assistant-mode="research"] {
+  --mode-accent: #A78BFA;
+  --mode-glow: rgba(167,139,250,.25);
+}
+
+[data-assistant-mode="soft-build"] {
+  --mode-accent: #34D399;
+  --mode-glow: rgba(52,211,153,.25);
+}
+
+[data-assistant-mode="hard-build"] {
+  --mode-accent: #FB923C;
+  --mode-glow: rgba(251,146,60,.25);
+}
+
+[data-assistant-mode="study"] {
+  --mode-accent: #2DD4BF;
+  --mode-glow: rgba(45,212,191,.25);
+}
+
+[data-assistant-mode="chemistry"] {
+  --mode-accent: #FBBF24;
+  --mode-glow: rgba(251,191,36,.25);
+}
+
+[data-assistant-mode="biology"] {
+  --mode-accent: #4ADE80;
+  --mode-glow: rgba(74,222,128,.25);
+}
+
+[data-assistant-mode="physics"] {
+  --mode-accent: #818CF8;
+  --mode-glow: rgba(129,140,248,.25);
+}
+
+[data-assistant-mode="mathematics"] {
+  --mode-accent: #C084FC;
+  --mode-glow: rgba(192,132,252,.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mode-environment *,
+  .mode-environment *::before,
+  .mode-environment *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
